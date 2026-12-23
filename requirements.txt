@@ -32,7 +32,7 @@ rotary-embedding-torch==0.3.5
 #   不裝 pycryptodomex：Windows 的「智慧型應用程式控制」會擋它的檔案；它是解某些加密影片用的，YouTube 用不到
 #   不裝 brotli、websockets：YouTube 用不到（websockets 只有 niconico、TwitCasting、FC2 的直播用）
 # YouTube 常常改版，下載失敗時可以更新：.venv\Scripts\python -m pip install -U yt-dlp yt-dlp-ejs
-yt-dlp==2026.10.26
-yt-dlp-ejs==0.8.0
+yt-dlp==2026.12.12
+yt-dlp-ejs==0.9.0
 certifi==2026.10.23
 urllib3==2.8.0

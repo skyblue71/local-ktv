@@ -6,6 +6,7 @@
 //     也可以貼自己的歌詞（貼了就用自己的）
 // 按「加入」就關掉對話方塊，背景繼續處理；之後想換歌詞、試聽，到「編輯歌詞」（同一個清單）
 // 歌名、歌手空白的話，用選的那份歌詞上的補上（songNames.js）
+// 換成另一首（新的網址、新的檔案）：歌名、歌手、歌詞搜尋都換成新的那首
 
 import * as api from '../api.js';
 import { t } from '../i18n.js';
@@ -23,15 +24,15 @@ export function openAddSongDialog(systemInfo, onDone) {
   const syllableModel = !systemInfo || systemInfo.syllableModel !== false;
 
   let youtubePanel = '<div class="notice">' + t('沒有安裝 yt-dlp') + helpTip(t('執行 setup.bat 安裝')) + '</div>';
+  // 還沒讀取之前，網址下面寫的字
+  const youtubeHint = t('會下載影片當 MV 背景') + helpTip(t('最高 1080p。請只下載你有權利使用的影片'));
   if (canYoutube) {
     youtubePanel =
       '<div class="youtube-row">' +
       '  <input class="input" id="youtube-url" placeholder="' + t('貼上 YouTube 網址') + '">' +
       '  <button type="button" class="btn" id="youtube-read">' + t('讀取') + '</button>' +
       '</div>' +
-      '<div class="small muted" id="youtube-status">' +
-      '  ' + t('會下載影片當 MV 背景') + helpTip(t('最高 1080p。請只下載你有權利使用的影片')) +
-      '</div>';
+      '<div class="small muted" id="youtube-status" role="status">' + youtubeHint + '</div>';
   }
   let separateNote = helpTip(t('把歌分成伴奏和原唱的人聲。\n評分條是照原唱的人聲畫的，沒分出來會畫到樂器的音；也才有導唱可以開'));
   let separateAttribute = 'checked';
@@ -112,6 +113,48 @@ export function openAddSongDialog(systemInfo, onDone) {
     dialog.close();
   });
 
+  // ---------- 歌名、歌手跟著歌走 ----------
+
+  // 現在這一頁選好歌了沒（電腦檔案：選了檔案；YouTube：讀到影片資訊）
+  function hasSong() {
+    if (mode === 'file') {
+      return chosenFile !== null;
+    }
+    return youtubeInfo !== null;
+  }
+
+  // 換成另一首歌：上一首的歌名、歌手清掉（程式填的、自己改過的都清）
+  // 還沒選歌就先打好的字不清，那是接下來要選的那一首的
+  function clearNames() {
+    titleInput.value = '';
+    artistInput.value = '';
+  }
+
+  // 空白的格子填上從 YouTube 讀到的
+  function fillFromYoutube() {
+    if (titleInput.value.trim() === '') {
+      titleInput.value = youtubeInfo.title;
+    }
+    if (artistInput.value.trim() === '') {
+      artistInput.value = youtubeInfo.artist;
+    }
+  }
+
+  // 換分頁：兩頁是不同首歌，歌名、歌手各記各的，切回來還在
+  const savedNames = { file: null, youtube: null };
+
+  function switchNames(name) {
+    if (hasSong()) {
+      savedNames[mode] = { title: titleInput.value, artist: artistInput.value };
+      clearNames();
+    }
+    if (savedNames[name] !== null) {
+      titleInput.value = savedNames[name].title;
+      artistInput.value = savedNames[name].artist;
+      savedNames[name] = null;
+    }
+  }
+
   // ---------- 歌詞選單 ----------
 
   // 搜尋歌詞用的歌名、歌手、長度
@@ -143,6 +186,11 @@ export function openAddSongDialog(systemInfo, onDone) {
   function followSong() {
     const query = lyricsQuery();
     picker.followSong(query.title, query.artist);
+  }
+  // 用現在的歌名、歌手找歌詞給你挑
+  function findLyrics() {
+    followSong();
+    picker.search();
   }
   titleInput.addEventListener('input', followSong);
   artistInput.addEventListener('input', followSong);
@@ -183,6 +231,9 @@ export function openAddSongDialog(systemInfo, onDone) {
 
   // 切到「電腦檔案」或「YouTube」那一頁
   function showTab(name) {
+    if (name !== mode) {
+      switchNames(name);
+    }
     mode = name;
     for (const other of box.querySelectorAll('.tab')) {
       other.classList.toggle('active', other.dataset.tab === name);
@@ -191,6 +242,12 @@ export function openAddSongDialog(systemInfo, onDone) {
     box.querySelector('#youtube-panel').classList.toggle('hidden', mode !== 'youtube');
     picker.reset();   // 換了來源，剛剛搜到的歌詞不一定是這首
     updateButton();
+    if (mode === 'youtube' && youtubeInfo !== null) {
+      fillFromYoutube();
+    }
+    if (hasSong()) {
+      findLyrics();   // 這一頁本來就選好歌了：重新找它的歌詞
+    }
     if (mode === 'youtube' && canYoutube) {
       box.querySelector('#youtube-url').focus();
     }
@@ -242,6 +299,9 @@ export function openAddSongDialog(systemInfo, onDone) {
     if (!file) {
       return;
     }
+    if (chosenFile !== null) {
+      clearNames();
+    }
     chosenFile = file;
     fileDuration = 0;
     picker.reset();   // 換了檔案，剛剛搜到的歌詞不算
@@ -249,9 +309,8 @@ export function openAddSongDialog(systemInfo, onDone) {
     box.querySelector('#drop-text').innerHTML = icon('check') + ' <b>' + escapeHtml(file.name) + '</b>';
     updateButton();
     fileDuration = await readFileDuration(file);
-    if (chosenFile === file) {
-      followSong();
-      picker.search();
+    if (chosenFile === file && mode === 'file') {
+      findLyrics();
     }
   }
 
@@ -311,26 +370,24 @@ export function openAddSongDialog(systemInfo, onDone) {
       return;   // 讀的時候網址又改了：這次的結果不要了
     }
     youtubeInfo = info;
-
-    // 歌名、歌手還沒填的話，幫忙填上
-    if (titleInput.value.trim() === '') {
-      titleInput.value = youtubeInfo.title;
-    }
-    if (artistInput.value.trim() === '') {
-      artistInput.value = youtubeInfo.artist;
-    }
     status.innerHTML = '<span class="ok-text">' + icon('check') + '</span> ' + escapeHtml(youtubeInfo.title) +
       ' · ' + formatTime(youtubeInfo.duration);
 
-    // 讀到歌名了，順便搜尋歌詞給你挑
-    followSong();
-    picker.search();
+    if (mode !== 'youtube') {
+      return;   // 讀的時候切到「電腦檔案」了：切回來時 showTab 會填、會找
+    }
+    fillFromYoutube();
+    findLyrics();
   }
 
   if (canYoutube) {
     const urlInput = box.querySelector('#youtube-url');
     urlInput.addEventListener('input', function () {
+      if (youtubeInfo !== null) {
+        clearNames();
+      }
       youtubeInfo = null;   // 網址改了，要重新讀取
+      box.querySelector('#youtube-status').innerHTML = youtubeHint;
       readingUrl = '';
       readingJob = null;
       picker.reset();       // 剛剛搜到的歌詞也不算了
